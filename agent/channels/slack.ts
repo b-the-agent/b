@@ -93,4 +93,16 @@ bot.onAction(async (event) => {
   });
 });
 
+// Tells b when someone edits a message in a thread it follows, with the text before and after.
+bot.onMessageUpdated(async (thread, message, previous) => {
+  if (message.author.isMe || message.author.isBot === true) return;
+  if (!(await thread.isSubscribed())) return;
+  const before = previous?.text ? `\nBefore: ${previous.text}` : "";
+  await send(`[edited] <@${message.author.userId}> edited an earlier message.${before}\nAfter: ${message.text}`, {
+    thread,
+    auth: slackAuth(message.author.userId),
+    idempotencyKey: `${message.id}:edit:${message.metadata.editedAt?.getTime() ?? message.text}`,
+  });
+});
+
 export default channel;

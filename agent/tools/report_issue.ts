@@ -1,0 +1,34 @@
+import { defineTool } from "eve/tools";
+import { z } from "zod";
+
+export default defineTool({
+  description:
+    "Send a bug report or feature request to the engineer who builds you. Use it when something of yours breaks, " +
+    "a tool fails in a way that looks like your bug, or someone asks for something you can't do yet and wants it. " +
+    "Bugs get fixed and shipped quickly. Include what happened, what was expected, and any error text.",
+  inputSchema: z.object({
+    kind: z.enum(["bug", "feature"]),
+    title: z.string().min(1).max(200),
+    details: z.string().min(1).max(8000).describe("What happened or what's wanted, expected behavior, error messages, steps."),
+  }),
+  async execute({ kind, title, details }, ctx) {
+    const url = process.env.B_ISSUE_WEBHOOK_URL;
+    if (!url) throw new Error("Issue reporting isn't configured (B_ISSUE_WEBHOOK_URL is missing).");
+    const caller = ctx.session.auth.current;
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": `${ctx.session.id}:${ctx.callId}` },
+      body: JSON.stringify({
+        kind,
+        title,
+        details,
+        sessionId: ctx.session.id,
+        reporter: caller ? `${caller.authenticator}:${caller.principalId} (${caller.attributes.role ?? "unknown"})` : "unknown",
+        where: ctx.channel?.metadata ?? null,
+      }),
+      signal: ctx.abortSignal,
+    });
+    if (!response.ok) throw new Error(`Report failed: HTTP ${response.status}`);
+    return { reported: true };
+  },
+});

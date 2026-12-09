@@ -70,4 +70,14 @@ bot.onNewMention(async (thread, message) => {
 
 bot.onSubscribedMessage(handle);
 
+// Button clicks on cards b drew with show_card reach b as a message. eve handles its own eve_input: buttons.
+bot.onAction(async (event) => {
+  if (event.actionId.startsWith("eve_input:") || !event.thread || event.user.isBot === true) return;
+  const value = event.value ? ` with value "${event.value}"` : "";
+  await send(`[clicked the "${event.actionId}" button${value} on your card]`, {
+    thread: event.thread.toJSON(),
+    auth: slackAuth(event.user.userId),
+  });
+});
+
 export default channel;

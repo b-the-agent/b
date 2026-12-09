@@ -70,9 +70,32 @@ bot.onNewMention(async (thread, message) => {
 
 bot.onSubscribedMessage(handle);
 
+// The owner approves or declines a Satellite's pairing request from the card b DMs them.
+bot.onAction(["sat_pair", "sat_decline"], async (event) => {
+  if (event.user.userId !== ownerId || !event.value || !event.thread) return;
+  const { approvePairing, getSatellite, setStatus } = await import("../lib/satellites.js");
+  const sat = await getSatellite(event.value);
+  const edit = async (text: string) => {
+    await event.adapter.editMessage(event.threadId, event.messageId, { markdown: text });
+  };
+  if (!sat || sat.status !== "pending") return edit("That pairing request already closed.");
+  if (event.actionId === "sat_decline") {
+    await setStatus(sat.id, "declined");
+    return edit(`Declined Satellite *${sat.name}*.`);
+  }
+  await edit(`Pairing Satellite *${sat.name}*…`);
+  try {
+    const paired = await approvePairing(sat);
+    await edit(`Paired Satellite *${sat.name}* at \`${paired.hostname}\`. It'll come online in a few seconds.`);
+  } catch (error) {
+    await edit(`Couldn't pair *${sat.name}*: ${String((error as Error).message).slice(0, 500)}`);
+  }
+});
+
 // Button clicks on cards b drew with show_card reach b as a message. eve handles its own eve_input: buttons.
 bot.onAction(async (event) => {
-  if (event.actionId.startsWith("eve_input:") || !event.thread || event.user.isBot === true) return;
+  if (event.actionId.startsWith("eve_input:") || event.actionId.startsWith("sat_")) return;
+  if (!event.thread || event.user.isBot === true) return;
   const value = event.value ? ` with value "${event.value}"` : "";
   await send(`[clicked the "${event.actionId}" button${value} on your card]`, {
     thread: event.thread.toJSON(),

@@ -1,0 +1,37 @@
+import { defineDynamic, defineWorkflowTool } from "eve/tools";
+import { z } from "zod";
+
+const on_satellite = defineWorkflowTool({
+  description: `Start a background helper that works on one of your Satellites as root, with its shell, files, and network. Use it to run commands, install or debug things, inspect the local network, or do any job that needs a real machine. Give it the full task, since it can't see this conversation. Start several at once for parallel work. The result arrives when the helper finishes.`,
+  inputSchema: z.object({
+    satellite: z.string().describe("The Satellite's name."),
+    task: z.string().min(1).describe("Everything the helper needs to do the job."),
+  }),
+  availableInSubagents: false,
+  async task({ satellite, task }, ctx) {
+    "use workflow";
+    const sat = await bindSatellite(satellite, ctx.callId);
+    if ("error" in sat) return sat;
+    const helper = ctx.agent("satellite");
+    const response = await helper.send(`Satellite: ${sat.name} (${sat.summary})\n\n${task}`, {
+      signal: ctx.abortSignal,
+    });
+    const { status, reply } = await response.result();
+    return { satellite: sat.name, status, reply };
+  },
+});
+
+async function bindSatellite(name: string, callId: string) {
+  "use step";
+  const { bindCall, getSatellite, pingSatellite } = await import("../lib/satellites.js");
+  const sat = await getSatellite(name);
+  if (!sat || sat.status !== "paired") return { error: `There's no paired Satellite named ${name}.` };
+  const info = await pingSatellite(sat);
+  if (!info) return { error: `Satellite ${name} is offline.` };
+  await bindCall(callId, sat.id);
+  const summary = [`${info.hostname}, ${info.arch}`, info.docker && "docker", ...info.labels].filter(Boolean).join(", ");
+  return { name: sat.name, summary };
+}
+
+// Only the owner's sessions can use Satellites.
+export default defineDynamic((ctx) => (ctx.session.auth.current?.attributes.role === "owner" ? on_satellite : null));

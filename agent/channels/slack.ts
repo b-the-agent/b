@@ -16,7 +16,7 @@ function slackAuth(userId: string | undefined) {
   };
 }
 
-export const { bot, channel, send } = chatSdkChannel({
+export const { bot, channel, send, respond } = chatSdkChannel({
   userName: "b",
   // Served at /eve/v1/slack, where Vercel Connect forwards Slack events.
   adapters: {
@@ -31,14 +31,35 @@ export const { bot, channel, send } = chatSdkChannel({
   resolveInputAuth: (event) => slackAuth(event.user?.userId),
 });
 
-async function handle(thread: Thread, message: Message) {
+const RESET = /^\s*\/?reset\s*$/i;
+
+async function handle(thread: Thread<{ sessionId?: string }>, message: Message) {
   // Never answer bots, including b itself, so two bots can't talk to each other forever.
   if (message.author.isMe || message.author.isBot === true) return;
-  await send(messageContentOf(message), {
+  if (RESET.test(message.text) && message.author.userId === ownerId) return reset(thread);
+  const delivery = await send(messageContentOf(message), {
     thread,
     auth: slackAuth(message.author.userId),
     idempotencyKey: message.id,
   });
+  await thread.setState({ sessionId: delivery.sessionId });
+}
+
+// Ends this thread's eve session, so the next message starts with no history.
+async function reset(thread: Thread<{ sessionId?: string }>) {
+  let sessionId = (await thread.state)?.sessionId;
+  if (!sessionId) {
+    // respond() never creates a session, so this only finds one that already owns the thread.
+    sessionId = await respond([{ interactionId: "b-reset-probe", optionId: "none" }], { thread })
+      .then((delivery) => delivery.sessionId)
+      .catch(() => undefined);
+  }
+  if (sessionId) {
+    const { sessions } = await import("eve/server");
+    await sessions.end(sessionId, { reason: "owner reset" }).catch(() => undefined);
+  }
+  await thread.setState({ sessionId: undefined });
+  await thread.post("ok, clean slate. i don't remember anything from before this.");
 }
 
 // New mentions and first DMs subscribe the thread, so replies there reach b without another mention.

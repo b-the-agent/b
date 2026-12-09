@@ -4,17 +4,7 @@ import { connectSlackAdapter } from "@vercel/connect/chat";
 import type { Message, Thread } from "chat";
 import { chatSdkChannel, messageContentOf } from "eve/channels/chat-sdk";
 
-// The Slack user who owns b. Everyone else is a guest.
-const ownerId = process.env.B_OWNER_SLACK_ID;
-
-function slackAuth(userId: string | undefined) {
-  return {
-    authenticator: "slack",
-    principalType: "user" as const,
-    principalId: userId ?? "unknown",
-    attributes: { role: userId && userId === ownerId ? "owner" : "guest" },
-  };
-}
+import { ownerSlackId as ownerId, slackAuth } from "../lib/owner";
 
 export const { bot, channel, send, respond } = chatSdkChannel({
   userName: "b",

@@ -1,0 +1,36 @@
+import type { ApprovalContext } from "eve/tools/approval";
+
+// The Slack user who owns b. Everyone else is a guest.
+export const ownerSlackId = process.env.B_OWNER_SLACK_ID;
+
+type Principal = { authenticator?: string; principalId?: string } | null | undefined;
+
+export function slackAuth(userId: string | undefined) {
+  return {
+    authenticator: "slack",
+    principalType: "user" as const,
+    principalId: userId ?? "unknown",
+    attributes: { role: userId && userId === ownerSlackId ? "owner" : "guest" },
+  };
+}
+
+export function isOwner(principal: Principal): boolean {
+  return principal?.authenticator === "slack" && !!ownerSlackId && principal.principalId === ownerSlackId;
+}
+
+// Approval for the owner's infrastructure connections: tools the server marks read-only or
+// non-destructive run freely, everything else asks, and only the owner can answer.
+export function ownerApproval(runsFreely: (ctx: ApprovalContext) => boolean = () => false) {
+  return {
+    request: (ctx: ApprovalContext) => {
+      if (!isOwner(ctx.session.auth.current)) return { type: "denied" as const, reason: "Only b's owner can use this." };
+      const hints = ctx.toolAnnotations;
+      if (hints?.readOnlyHint === true || hints?.destructiveHint === false || runsFreely(ctx)) return "not-applicable" as const;
+      return "user-approval" as const;
+    },
+    response: ({ response }: { response: { principal: Principal } }) =>
+      isOwner(response.principal)
+        ? { status: "allowed" as const }
+        : { status: "rejected" as const, reason: "Only b's owner can approve this." },
+  };
+}

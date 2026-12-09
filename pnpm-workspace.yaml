@@ -1,0 +1,6 @@
+allowBuilds:
+  '@mongodb-js/zstd': false
+  node-liblzma: false
+ignoredOptionalDependencies:
+  - "@mongodb-js/zstd"
+  - "node-liblzma"
